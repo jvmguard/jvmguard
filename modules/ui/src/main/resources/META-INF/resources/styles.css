@@ -234,6 +234,16 @@ html[jvmguard-scheme="dark"] .jvmguard-logo {
         background-image: url('icons/logo.svg');
     }
 
+    /* The separator divides the wordmark from the section title; with the wordmark gone it would
+       just be a stray line next to the icon. The title margin keeps a small gap to the icon. */
+    .jvmguard-settings-separator {
+        display: none;
+    }
+
+    .jvmguard-settings-title {
+        margin-left: 0.75rem;
+    }
+
     .jvmguard-header vaadin-button.jvmguard-collapsible::part(label) {
         display: none;
     }
