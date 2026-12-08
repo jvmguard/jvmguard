@@ -10,11 +10,17 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.stereotype.Component
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.math.BigInteger
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.KeyStoreException
+import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
@@ -65,6 +71,35 @@ class SslManager(
         writeKeyStore(getAgentKeystore(), clientCertificate, clientKeyPair, serverCertificate)
     }
 
+    fun addPostQuantumVmCertificates(): Boolean {
+        val serverFile = getServerKeystore()
+        val agentFile = getAgentKeystore()
+        if (!serverFile.isFile || !agentFile.isFile) {
+            return false
+        }
+
+        val serverStore = readKeyStore(serverFile)
+        val agentStore = readKeyStore(agentFile)
+        val changed = !serverStore.isKeyEntry(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA) ||
+            !agentStore.isKeyEntry(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA) ||
+            serverStore.getCertificate(JvmGuardKeyManager.JVMGUARD_MLDSA) == null ||
+            agentStore.getCertificate(JvmGuardKeyManager.JVMGUARD_MLDSA) == null
+
+        val createServerIdentity = !serverStore.isKeyEntry(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA)
+        val createAgentIdentity = !agentStore.isKeyEntry(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA)
+        val serverCertificate = ensurePostQuantumIdentity(serverStore)
+        val agentCertificate = ensurePostQuantumIdentity(agentStore)
+        // A newly generated identity supersedes a stale pin after an interrupted two-store upgrade.
+        ensurePostQuantumPin(serverStore, agentCertificate, serverFile, createAgentIdentity)
+        ensurePostQuantumPin(agentStore, serverCertificate, agentFile, createServerIdentity)
+
+        if (changed) {
+            writeKeyStore(serverFile, serverStore)
+            writeKeyStore(agentFile, agentStore)
+        }
+        return changed
+    }
+
     fun getServerKeystore(): File {
         return getFile(JvmGuardKeyManager.SERVER_STORE)
     }
@@ -77,6 +112,43 @@ class SslManager(
         return File(sslDirectory, fileName)
     }
 
+    private fun ensurePostQuantumIdentity(keyStore: KeyStore): X509Certificate {
+        if (keyStore.isKeyEntry(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA)) {
+            keyStore.getKey(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA, JvmGuardKeyManager.JVMGUARD.toCharArray()) as? PrivateKey
+                ?: throw KeyStoreException("Missing ML-DSA private key")
+            val chain = keyStore.getCertificateChain(JvmGuardKeyManager.JVMGUARD_KEY_MLDSA)
+                ?: throw KeyStoreException("Missing ML-DSA certificate chain")
+            return chain[0] as X509Certificate
+        }
+
+        val keyPair = KeyPairGenerator.getInstance(JvmGuardKeyManager.ML_DSA_ALGORITHM).generateKeyPair()
+        val certificate = getX509Certificate(keyPair, JvmGuardKeyManager.ML_DSA_ALGORITHM)
+        keyStore.setKeyEntry(
+            JvmGuardKeyManager.JVMGUARD_KEY_MLDSA,
+            keyPair.private,
+            JvmGuardKeyManager.JVMGUARD.toCharArray(),
+            arrayOf<Certificate>(certificate),
+        )
+        return certificate
+    }
+
+    private fun ensurePostQuantumPin(keyStore: KeyStore, certificate: X509Certificate, file: File, replaceMismatch: Boolean) {
+        val existing = keyStore.getCertificate(JvmGuardKeyManager.JVMGUARD_MLDSA)
+        if (existing == null || existing != certificate && replaceMismatch) {
+            keyStore.setCertificateEntry(JvmGuardKeyManager.JVMGUARD_MLDSA, certificate)
+        } else if (existing != certificate) {
+            throw KeyStoreException("Mismatched ML-DSA certificate pin in ${file.name}")
+        }
+    }
+
+    private fun readKeyStore(file: File): KeyStore {
+        val keyStore = KeyStore.getInstance("jks")
+        FileInputStream(file).use { input ->
+            keyStore.load(input, JvmGuardKeyManager.JVMGUARD.toCharArray())
+        }
+        return keyStore
+    }
+
     private fun writeKeyStore(file: File, keyCert: X509Certificate, keyPair: KeyPair, trustedCert: X509Certificate?) {
         val keyStore = KeyStore.getInstance("jks")
         keyStore.load(null, null)
@@ -84,12 +156,30 @@ class SslManager(
         if (trustedCert != null) {
             keyStore.setCertificateEntry(JvmGuardKeyManager.JVMGUARD, trustedCert)
         }
-        FileOutputStream(file).use { out ->
-            keyStore.store(out, JvmGuardKeyManager.JVMGUARD.toCharArray())
+        writeKeyStore(file, keyStore)
+    }
+
+    private fun writeKeyStore(file: File, keyStore: KeyStore) {
+        val path = file.toPath()
+        val temporary = Files.createTempFile(path.parent, ".${file.name}.", ".tmp")
+        try {
+            if (Files.exists(path)) {
+                Files.copy(path, temporary, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            }
+            FileOutputStream(temporary.toFile()).use { out ->
+                keyStore.store(out, JvmGuardKeyManager.JVMGUARD.toCharArray())
+            }
+            try {
+                Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
         }
     }
 
-    private fun getX509Certificate(keyPair: KeyPair): X509Certificate {
+    private fun getX509Certificate(keyPair: KeyPair, signatureAlgorithm: String = this.signatureAlgorithm): X509Certificate {
         val startDate = Instant.now()
         val certificateBuilder = X509v3CertificateBuilder(
             X500Name("CN=" + JvmGuardKeyManager.JVMGUARD),

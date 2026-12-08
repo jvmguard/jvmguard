@@ -1,6 +1,22 @@
 # Changelog
 
 
+### 0.4
+
+**New features:**
+
+- TLS connections between the server and agents now negotiate post-quantum hybrid key exchange with
+  `X25519MLKEM768` when both runtimes support it. Classical key exchange remains available for older
+  JDKs, and no additional cryptography provider is required in the agent.
+- Added ML-DSA-87 mutual authentication for agent TLS connections on JDK 28 and later. The server
+  adds ML-DSA identities to its VM key stores while retaining the classical identities for older
+  agents and servers. To enable ML-DSA on an existing agent, deploy the updated `agent.ks` together
+  with the new agent.
+
+**Fixes:**
+
+- The header separator is now hidden on small screens together with the wordmark.
+
 ### 0.3
 
 **New features:**

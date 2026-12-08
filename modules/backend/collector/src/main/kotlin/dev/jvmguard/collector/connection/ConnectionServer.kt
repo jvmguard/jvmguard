@@ -10,6 +10,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.security.NoSuchAlgorithmException
 import java.util.concurrent.*
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -68,6 +69,13 @@ class ConnectionServer(
                 val keyStore = sslManager.getServerKeystore()
                 if (!keyStore.isFile) {
                     sslManager.generateVmCertificates()
+                }
+                try {
+                    if (sslManager.addPostQuantumVmCertificates()) {
+                        VmManagerImpl.SERVER_LOGGER.info("Added ML-DSA-87 identities to the agent TLS credentials")
+                    }
+                } catch (e: NoSuchAlgorithmException) {
+                    VmManagerImpl.SERVER_LOGGER.warn("ML-DSA is not available on this JDK, continuing with classical agent authentication", e)
                 }
                 val serverSocket = JvmGuardKeyManager.getContext(keyStore).serverSocketFactory.createServerSocket(socketAddress.port, 50, socketAddress.address)
                 this.serverSocket = serverSocket

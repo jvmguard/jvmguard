@@ -71,7 +71,7 @@ public class JvmGuardCommunication implements Runnable {
             File agentStoreFile = new File(agentStorePath);
             if (agentStoreFile.isFile()) {
                 try {
-                    socketFactory = JvmGuardKeyManager.getContext(agentStoreFile).getSocketFactory();
+                    socketFactory = JvmGuardKeyManager.getSocketFactory(agentStoreFile);
                     JvmGuardAgent.println("Initialized SSL with " + agentStorePath);
                 } catch (Exception e) {
                     JvmGuardAgent.log(e);
@@ -309,7 +309,10 @@ public class JvmGuardCommunication implements Runnable {
                     sslSocket.startHandshake();
                 } catch (SSLException e) {
                     Logger.log(Subsystem.COMMUNICATION, 10, true, e);
-                    if (e.getCause() instanceof CertificateException) {
+                    if (socketFactory instanceof JvmGuardSocketFactory && ((JvmGuardSocketFactory)socketFactory).disableMlDsaForRetry()) {
+                        throw new RetryConnectionException("TLS handshake failed, retrying with classical authentication: " + e.getMessage(), 1);
+                    }
+                    if (isCertificateFailure(e)) {
                         throw new FatalConnectionException("Error during SSL handshake: " + e.getMessage());
                     }
                     throw new RetryConnectionException("Error during SSL handshake, server might not use SSL: " + e.getMessage(), 60);
@@ -374,6 +377,15 @@ public class JvmGuardCommunication implements Runnable {
             }
         }
         return reconnect;
+    }
+
+    private static boolean isCertificateFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof CertificateException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void resetDifferentialDataTransfer() {
