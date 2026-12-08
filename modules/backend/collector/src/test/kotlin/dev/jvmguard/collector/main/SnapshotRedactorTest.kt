@@ -82,6 +82,7 @@ class SnapshotRedactorTest {
     fun `java major version is parsed from jvmVersion strings`() {
         assertEquals(25, SnapshotRedactor.parseJavaMajorVersion("OpenJDK 64-Bit Server VM (25.0.3+9-2-24.04.2-Ubuntu) for linux-amd64"))
         assertEquals(27, SnapshotRedactor.parseJavaMajorVersion("OpenJDK 64-Bit Server VM (27+35-LTS) for linux-amd64"))
+        assertEquals(28, SnapshotRedactor.parseJavaMajorVersion("OpenJDK 64-Bit Server VM (28-ea+26-2195) for linux-amd64"))
         assertEquals(21, SnapshotRedactor.parseJavaMajorVersion("OpenJDK 64-Bit Server VM (21.0.7+6-LTS, mixed mode)"))
         assertEquals(8, SnapshotRedactor.parseJavaMajorVersion("OpenJDK 64-Bit Server VM (1.8.0_402-b06, mixed mode)"))
         assertEquals(null, SnapshotRedactor.parseJavaMajorVersion("no version here"))

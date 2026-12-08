@@ -153,8 +153,8 @@ object SnapshotRedactor {
         "jdk.ProcessStart",
     )
 
-    // e.g. "OpenJDK 64-Bit Server VM (25.0.3+9-2-Ubuntu) ..." -> 25; "1.8.0_402" -> 8
-    private val JAVA_VERSION_PATTERN = Regex("""\b(?:1\.(\d+)\.\d|(\d+)(?:\.\d+)*\+\d)""")
+    // e.g. "OpenJDK 64-Bit Server VM (25.0.3+9-2-Ubuntu) ..." -> 25; "28-ea+26" -> 28; "1.8.0_402" -> 8
+    private val JAVA_VERSION_PATTERN = Regex("""\b(?:1\.(\d+)\.\d|(\d+)(?:\.\d+)*(?:-ea)?\+\d)""")
 
     private class CountingOutputStream(out: OutputStream) : FilterOutputStream(out) {
         var count: Long = 0
